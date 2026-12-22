@@ -108,7 +108,7 @@ question.completed / screenshot.created (engine WebSocket, main window only)
    └─ services/webchatDelivery.ts      gating (listening, switches, dedupe), template, per-tab queue, image re-encode
         └─ shell.webchatDeliver        Tauri command (apps/desktop/src-tauri/src/webchat.rs)
              ├─ eval webchat_inject.js + staged base64 chunks + begin(meta)
-             └─ poll __zhu.step(job) every 150 ms through eval_with_callback until done / sign-in / no message box
+             └─ poll __zhu.step(job) through eval_with_callback (every 40 ms for the first steps, then every 150 ms) until done / sign-in / no message box
 features/webchat/WebChatScreen.tsx     the app's main screen: questions column (components/questions/QuestionsColumn.tsx)
                                        + tab strip; reports the page area to the shell, which a ResizeObserver keeps
                                        current while the column is dragged, collapsed or opened

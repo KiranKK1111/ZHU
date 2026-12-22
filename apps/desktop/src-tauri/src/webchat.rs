@@ -35,6 +35,9 @@ const STAGE_CHUNK: usize = 256 * 1024;
 const MAX_IMAGE_B64: usize = 12 * 1024 * 1024;
 const MAX_IMAGES: usize = 10;
 const MAX_TEXT: usize = 100_000;
+/// The pause between the first steps of a delivery (`webchat_deliver`), in milliseconds: long
+/// enough for a page's editor to take a change of selection before the text goes in.
+const FAST_STEP_MS: u64 = 40;
 /// The resume and the job with their instruction (the engine keeps at most 24,000 + 12,000 characters).
 const MAX_CONTEXT: usize = 80_000;
 
@@ -471,8 +474,13 @@ pub async fn webchat_deliver(app: AppHandle, id: String, payload: DeliverPayload
         // A sign-in page that stays for a few seconds is not a redirect on the way to the chat.
         let mut sign_in_since: Option<Instant> = None;
         let mut last_url = String::new();
+        let mut steps = 0u32;
         loop {
-            std::thread::sleep(Duration::from_millis(150));
+            // The first steps follow closely: a question that finds its box is in it in about a
+            // fifth of a second (each step is one phase: find, insert, check). A page that needs
+            // longer (still loading, a sign-in page) is asked at a slower pace.
+            steps += 1;
+            std::thread::sleep(Duration::from_millis(if steps <= 12 { FAST_STEP_MS } else { 150 }));
             // The tab may have been closed while we waited.
             if app2.get_webview(wv.label()).is_none() {
                 return Err("the chat tab was closed".into());
@@ -500,6 +508,9 @@ pub async fn webchat_deliver(app: AppHandle, id: String, payload: DeliverPayload
                 if let Some(obj) = status.as_object_mut() {
                     obj.remove("inserted"); // the window has no use for a copy of the whole text
                 }
+                // (How long it took, to tell a slow page from a slow ZHU: no text is logged.)
+                let said = status.get("text").and_then(Value::as_str).unwrap_or("none");
+                crate::shell_log(&app2, "chat tab", &format!("{tab_id}: delivered in {} ms ({steps} steps, text {said})", started.elapsed().as_millis()));
                 return Ok(status);
             }
             if let Some(u) = status.get("url").and_then(Value::as_str) {

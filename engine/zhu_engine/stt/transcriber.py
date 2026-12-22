@@ -63,7 +63,9 @@ class SttOptions:
     language: Optional[str] = "en"  # None = auto-detect
     beam_size_final: int = 5
     beam_size_partial: int = 1
-    partial_min_audio_ms: int = 900
+    # A provisional transcript needs this much audio. The first words of a segment show after
+    # about this long (plus the decode, some 0.1 to 0.2 s).
+    partial_min_audio_ms: int = 600
     hotwords: Optional[str] = None
     max_pending_jobs: int = 8
 
@@ -127,7 +129,8 @@ class Transcriber:
         log.info("loaded %s on %s/%s in %d ms", sel.model, sel.device, sel.compute_type, self.stats["load_ms"])
 
     # ---------------------------------------------------------------- submission
-    def submit(self, key: str, source: AudioSource, audio: np.ndarray, start_ms: int, final: bool, revision: int) -> None:
+    def submit(self, key: str, source: AudioSource, audio: np.ndarray, start_ms: int, final: bool, revision: int) -> bool:
+        """Queue a decode. False: a partial with too little audio to decode yet, not queued."""
         job = _Job(key, source, audio, start_ms, final, revision, time.perf_counter())
         with self._cv:
             if final:
@@ -135,7 +138,7 @@ class Transcriber:
                 self._finals[key] = job
             else:
                 if audio.size * 1000 // SR < self.options.partial_min_audio_ms:
-                    return
+                    return False
                 if key in self._partials:
                     self.stats["dropped_partials"] += 1
                 self._partials[key] = job
@@ -143,6 +146,7 @@ class Transcriber:
                     self._partials.popitem(last=False)
                     self.stats["dropped_partials"] += 1
             self._cv.notify()
+        return True
 
     def _next(self) -> Optional[_Job]:
         with self._cv:

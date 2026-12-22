@@ -36,6 +36,9 @@ class SpeechSegment:
     audio: list[np.ndarray]
     finished: bool = False
     end_sample: Optional[int] = None
+    # How long the speaker has been silent at the end of what was heard so far (0 while speaking).
+    # The segment ends when this reaches ``min_silence_ms``.
+    silence_ms: int = 0
 
     def samples(self) -> np.ndarray:
         return np.concatenate(self.audio) if self.audio else np.zeros(0, dtype=np.float32)
@@ -107,6 +110,7 @@ class Segmenter:
             self._current.audio.append(chunk)
             self._probs.append((self._pos, prob))
             self._silence_run = self._silence_run + chunk_ms if prob < cfg.end_threshold else 0
+            self._current.silence_ms = self._silence_run
             if self._silence_run >= cfg.min_silence_ms:
                 self._finish(trim_ms=max(0, self._silence_run - cfg.post_roll_ms))
             elif self._current.duration_ms >= cfg.max_segment_s * 1000:

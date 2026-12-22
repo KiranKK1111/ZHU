@@ -10,9 +10,11 @@
 // It is driven entirely by the shell: `begin` registers a delivery and each `step` call advances it
 // by one phase and returns its status. No timers are used, because Chromium throttles timers in
 // hidden tabs to as little as one wake-up per minute, and most deliveries go to background tabs.
+// The shell asks closely at first (a question is in the box in about a fifth of a second), so
+// how long a phase waits for the page is counted in time, not in steps.
 (function () {
   "use strict";
-  var VERSION = 9;
+  var VERSION = 10;
   if (window.__zhu && window.__zhu.version === VERSION) return;
 
   // Known message-box selectors per site. They are hints only: when none matches, the generic
@@ -425,6 +427,11 @@
     return { done: false, phase: j.phase };
   }
 
+  /** How long the current phase has waited for the page, in milliseconds. */
+  function waited(j) {
+    return performance.now() - j.since;
+  }
+
   function advance(j) {
     if (j.result) return j.result;
     var m = j.meta;
@@ -452,7 +459,7 @@
 
     if (j.phase === "context") {
       if (!attachContext(j)) return planText(j);
-      j.checks = 0;
+      j.since = performance.now();
       j.phase = "verify-context";
       return { done: false, phase: "verify-context" };
     }
@@ -462,14 +469,13 @@
         j.ctxConfirmed = true;
         return planText(j);
       }
-      j.checks++;
-      if (j.checks < 8) return { done: false, phase: "verify-context" };
+      if (waited(j) < 1200) return { done: false, phase: "verify-context" };
       return planText(j);
     }
 
     if (j.phase === "insert") {
       insertText(j, j.attempt);
-      j.checks = 0;
+      j.since = performance.now();
       j.phase = "verify";
       return { done: false, phase: "verify" };
     }
@@ -486,11 +492,9 @@
         j.phase = "images";
         return { done: false, phase: "images" };
       }
-      j.checks++;
-      // An editor that claimed the event may still be applying it; give it a few polls before
+      // An editor that claimed the event may still be applying it; give it a while before
       // trying the next method, so the text is never inserted twice.
-      var patience = j.claimed ? 6 : 1;
-      if (j.checks < patience) return { done: false, phase: "verify" };
+      if (waited(j) < (j.claimed ? 900 : 150)) return { done: false, phase: "verify" };
       if (!isTextControl(j.el) && j.attempt < 2) {
         j.attempt++;
         selectIn(j.el, j.textMode);
@@ -509,7 +513,7 @@
       }
       attachImages(j);
       if (!j.imagesTotal || j.imagesMethod === "none") return finish(j);
-      j.checks = 0;
+      j.since = performance.now();
       j.phase = "verify-images";
       return { done: false, phase: "verify-images" };
     }
@@ -519,8 +523,7 @@
         j.imagesConfirmed = true;
         return finish(j);
       }
-      j.checks++;
-      if (j.checks < 12) return { done: false, phase: "verify-images" };
+      if (waited(j) < 1800) return { done: false, phase: "verify-images" };
       return finish(j);
     }
     return finish(j, { ok: false, reason: "bad_phase" });

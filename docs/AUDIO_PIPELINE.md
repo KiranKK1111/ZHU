@@ -9,7 +9,7 @@ WASAPI device (PortAudio callback, 20 ms blocks, float32)
                     hysteresis start 0.50 / end 0.35 · min speech 250 ms · min silence 550 ms · pre-roll 300 ms
                     max segment 25 s (split at the quietest recent chunk)
                     ├─ on_start  → QuestionEngine.on_speech_start (loop thread)
-                    ├─ on_audio  → every 700 ms: partial job (greedy, no timestamps)
+                    ├─ on_audio  → every 500 ms: partial job (greedy, no timestamps)
                     └─ on_end    → final job (beam search, word timestamps) + QuestionEngine.on_speech_end
                           └─► Transcriber (ONE thread owns the model — Whisper or Parakeet; finals first; partials coalesced; ≤ 8 pending)
                                 └─► loop.call_soon_threadsafe → transcript.partial/final events → QuestionEngine.ingest_segment
@@ -26,7 +26,7 @@ WASAPI device (PortAudio callback, 20 ms blocks, float32)
 
 Whisper is a 30-second-window encoder–decoder, **not** a native streaming model, and ZHU runs Parakeet the same way. ZHU approximates streaming:
 
-1. Partial results come from re-decoding the growing VAD segment every `partial_interval_ms` (700 ms default). They may change between revisions and are shown as provisional (muted) text.
+1. Partial results come from re-decoding the growing VAD segment every `partial_interval_ms` (500 ms default), the first time as soon as the segment holds 0.6 s of audio. They may change between revisions and are shown as provisional (muted) text. Once the speaker has gone silent, a partial is started only if it will be over before the segment can end (`partial_due` in `session.py`): the final decode waits for a running one.
 2. The final result is decoded once at end of speech with beam search and word timestamps, and it replaces the provisional text (same `segment_id`, higher `revision`).
 3. Segments are cut by VAD and never overlap, so no words are duplicated. For forced splits of long monologues, the first words of the next segment are de-duplicated against the end of the previous one.
 4. Timestamps are milliseconds on the **session clock** (since the session started), consistent across sources and across pause/resume.

@@ -23,7 +23,7 @@ Engine settings are validated by Pydantic (`engine/zhu_engine/settings.py`), sto
 | `language` | `en` | `null` = auto-detect per segment. Ignored by Parakeet (v2 is English only; v3 detects the language itself); used to filter fallback models |
 | `vram_budget_mb` | 4096 | Upper bound for ZHU's model on the GPU |
 | `profile` | `balanced` | Whisper final-decode beam: accuracy 5, balanced 3, latency 1. Parakeet always decodes greedily |
-| `partial_interval_ms` | 700 | How often provisional text is re-decoded |
+| `partial_interval_ms` | 500 | How often provisional text is re-decoded |
 | `vocabulary_hints` | `true` | Pass distinctive technical terms as Whisper hotwords (Parakeet has no biasing) |
 
 ## questions

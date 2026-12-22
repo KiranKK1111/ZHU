@@ -32,7 +32,7 @@ from .providers.registry import ProviderRegistry
 from . import resume as resume_file
 from .profile import ProfileNotFound, ProfileStore
 from .questions import AudioSource, QuestionEngine, QuestionEngineConfig, QuestionEvent, TechnicalVocabulary, TranscriptSegment
-from .settings import EngineSettings, merge_settings
+from .settings import DEFAULTS_VERSION, EngineSettings, merge_settings, upgrade_stored_defaults
 from .storage.db import Database, now_ms
 from .stt.models import CATALOG, ModelDownloader, Selection, delete_model, installed_models, select_model
 from .stt.transcriber import SttOptions, Transcriber
@@ -43,6 +43,22 @@ from .vad.segmenter import Segmenter, SpeechSegment, VadConfig
 
 log = logging.getLogger(__name__)
 SR = 16_000
+# How often the question engine looks at the clock (question completion is decided on a tick).
+TICK_S = 0.05
+
+
+def partial_due(seg: SpeechSegment, last_partial: float, now: float, interval_ms: int, min_silence_ms: int, rtf: Optional[float]) -> bool:
+    """Whether the growing segment is decoded again now, for a provisional transcript.
+
+    At the interval; and once the speaker has gone silent, only if that decode will be over
+    before the segment can end. The segment's final decode waits for a running one (one worker
+    owns the model), and a partial of a long segment takes as long as the final itself."""
+    if now - last_partial < interval_ms / 1000:
+        return False
+    if seg.silence_ms <= 0:
+        return True
+    expected_ms = seg.duration_ms * (rtf if rtf else 0.1) + 60
+    return expected_ms < min_silence_ms - seg.silence_ms
 
 
 class EngineError(Exception):
@@ -60,7 +76,11 @@ class SessionService:
         self.profile = ProfileStore(db, lambda: self.hub.publish("resume.updated", {}), paths.resume)
         self._condensing: set[asyncio.Task] = set()
         self.loop: Optional[asyncio.AbstractEventLoop] = None
-        self.settings = EngineSettings.model_validate(db.get_setting("engine_settings", {}) or {})
+        stored, moved = upgrade_stored_defaults(db.get_setting("engine_settings", {}) or {}, db.get_setting("engine_settings_defaults", 1))
+        self.settings = EngineSettings.model_validate(stored)
+        if moved:
+            db.set_setting("engine_settings", self.settings.model_dump())
+        db.set_setting("engine_settings_defaults", DEFAULTS_VERSION)
         self.gpu = GpuMonitor()
         self.vocab = self._load_vocabulary()
         self.providers = ProviderRegistry(db.get_setting("providers", {}) or {})
@@ -507,10 +527,12 @@ class SessionService:
                 if not st or not self.transcriber:
                     return
                 now = time.monotonic()
-                if now - st["last_partial"] * 1.0 >= self.settings.transcription.partial_interval_ms / 1000:
-                    st["last_partial"] = now
+                if partial_due(seg, st["last_partial"], now, self.settings.transcription.partial_interval_ms,
+                               self.settings.vad.min_silence_ms, self.transcriber.stats.get("last_rtf")):
                     st["rev"] += 1
-                    self.transcriber.submit(st["id"], AudioSource(source), seg.samples(), seg.start_sample * 1000 // SR, False, st["rev"])
+                    # (Too little audio yet: asked again with the next block, not an interval later.)
+                    if self.transcriber.submit(st["id"], AudioSource(source), seg.samples(), seg.start_sample * 1000 // SR, False, st["rev"]):
+                        st["last_partial"] = now
             elif kind == "end":
                 st = self._open_segments.pop(source, None)
                 if not st or not self.transcriber:
@@ -583,7 +605,7 @@ class SessionService:
     # ---------------------------------------------------------- periodic tasks
     async def _ticker(self) -> None:
         while True:
-            await asyncio.sleep(0.1)
+            await asyncio.sleep(TICK_S)
             sid = self.listening_session
             if sid and sid in self._engines and self.state in ("listening", "paused"):
                 try:

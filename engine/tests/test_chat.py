@@ -12,7 +12,7 @@ from fastapi.testclient import TestClient
 from zhu_engine.api.app import create_app
 from zhu_engine.api.hub import EventHub
 from zhu_engine.providers.openai_compat import _model_entries
-from zhu_engine.providers.registry import DEFINITIONS, ProviderRegistry, _custom_definition, detect_free_models, is_local_address, model_inputs, model_is_free, model_reads_images
+from zhu_engine.providers.registry import DEFINITIONS, ProviderRegistry, _custom_definition, chat_models, detect_free_models, is_local_address, model_inputs, model_is_free, model_reads_images
 from zhu_engine.session import CHAT_HISTORY_CHARS, SessionService, _chat_history, _chat_title
 from zhu_engine.storage.db import Database
 from zhu_engine.system.paths import AppPaths
@@ -178,6 +178,31 @@ def test_a_model_list_without_modalities_leaves_the_switch_in_charge(keys):
     assert reg.configs["groq"].image_models is None and not reg.reads_images("groq", "llama")
     reg.configs["groq"].images = True
     assert reg.reads_images("groq", "llama")
+
+
+def test_inputs_are_shown_for_providers_whose_model_list_does_not_state_them(keys):
+    # Google's model list has no field for it. Stored by an earlier version: no need to connect again.
+    models = ["models/antigravity-preview-09-2026", "models/deep-research-preview-04-2026", "models/gemini-2.5-flash", "models/gemini-3.8-flash",
+              "models/gemma-4-31b-it", "models/something-new"]
+    reg = ProviderRegistry({"gemini": {"model": "models/gemini-3.8-flash", "known_models": models, "free_models": models, "free_basis": "free_tier"}})
+    expected = {"models/gemini-2.5-flash": ["image", "audio", "video"], "models/gemini-3.8-flash": ["image", "file", "audio", "video"], "models/gemma-4-31b-it": ["image"]}
+    config = reg.info("gemini")["config"]
+    assert config["model_inputs"] == expected  # unknown models are left out
+    # Google's agents do not answer in a chat: gone from the stored list and from a new one.
+    assert config["known_models"] == config["free_models"] == models[2:]
+    reg.remember_models("gemini", models, [{"id": m} for m in models])
+    assert reg.info("gemini")["config"]["known_models"] == models[2:] and reg.info("gemini")["config"]["model_inputs"] == expected
+    assert reg.configs["gemini"].model_inputs is None  # only what the provider itself states is stored
+    assert chat_models("openrouter", ["openai/o3-deep-research"]) == ["openai/o3-deep-research"]
+
+
+def test_documented_inputs_decide_where_screenshots_go(keys):
+    reg = ProviderRegistry({"groq": {"model": "openai/gpt-oss-120b", "known_models": ["openai/gpt-oss-120b", "qwen/qwen3.8-27b", "other"]}})
+    assert reg.info("groq")["config"]["model_inputs"] == {"openai/gpt-oss-120b": [], "qwen/qwen3.8-27b": ["image"]}
+    assert reg.reads_images("groq", "qwen/qwen3.8-27b") and not reg.reads_images("groq", "openai/gpt-oss-120b") and not reg.reads_images("groq", "other")
+    # What the provider's own list states comes first.
+    reg.remember_models("groq", ["qwen/qwen3.8-27b"], [{"id": "qwen/qwen3.8-27b", "input_modalities": ["text"]}])
+    assert reg.info("groq")["config"]["model_inputs"] == {"qwen/qwen3.8-27b": []} and not reg.reads_images("groq", "qwen/qwen3.8-27b")
 
 
 def test_providers_connected_before_free_models_were_recorded(keys):

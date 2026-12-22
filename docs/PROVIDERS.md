@@ -46,7 +46,9 @@ Settings → AI models → paste the key → **Connect** (`PUT /api/providers/{i
 3. Non-chat models are dropped from the list (speech, embeddings, image and video generation, moderation, and so on; `registry.chat_models`). On OpenRouter, free models are listed first.
 4. If no model is selected yet, one is chosen from that list (`registry.recommend_model`): the provider's preference patterns in order, stable ids before preview or dated ones, then the highest version. **No model id is hard-coded** for these providers, because ids are retired often (several ids current in mid-2026 were already deprecated when this was written). When nothing familiar is listed, no model is chosen and the user picks one from the dropdown.
 
-The dropdown next to a connected provider changes the model at any time. "This model can read screenshots" switches image input on or off for the selected model; ZHU does not guess it.
+The dropdown next to a connected provider changes the model at any time. "This model can read screenshots" switches image input on or off for models about which nothing is known.
+
+**What a model takes** (the icons in the chat's model list: images, documents, audio, video, or text only) comes from the provider's model list where it says so (OpenRouter, Kilo Gateway and gateways like them). The lists of Google, Groq, OpenAI and Claude are completed from their documentation (`registry.DOCUMENTED_INPUTS`, by model family; extend it when a provider brings out a new one). Any other model has no icon. Google's agents (`deep-research-…`, `antigravity-…`) are left out of the list: only Google's Interactions API answers for them.
 
 ## Your own models
 

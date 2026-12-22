@@ -108,7 +108,9 @@ _CUSTOM_ID = re.compile(r"^custom-[a-z0-9]{6,16}$")
 # Providers return these in the same list; asking them a question fails.
 _NOT_CHAT = re.compile(
     r"whisper|tts|speech|transcri|audio|realtime|embed|rerank|moderation|guard|safeguard|orpheus|clip\b|imagen|image-generation|"
-    r"-image\b|dall-e|veo|lyria|sora|ocr|aqa|robotics|-live\b|translate|computer-use", re.IGNORECASE)
+    r"-image\b|dall-e|veo|lyria|sora|ocr|aqa|robotics|-live\b|translate|computer-use|"
+    # Google's agents: in its model list, but only its Interactions API answers for them.
+    r"^(?:models/)?(?:deep-research|antigravity)-", re.IGNORECASE)
 _UNSTABLE = re.compile(r"preview|exp\b|experimental|beta|\d{4}-\d{2}-\d{2}|-\d{4}$", re.IGNORECASE)
 
 
@@ -216,6 +218,33 @@ def model_inputs(entry: dict) -> Optional[list[str]]:
         else:
             continue
         return [kind for kind in INPUT_KINDS if kind in stated]
+    return None
+
+
+# What models take besides text, for providers whose model list does not say. From their own
+# documentation (Google and Groq read on 2026-12-07); the first pattern that matches a model id
+# decides. A model that matches none is left unknown: no icon, and the provider's switch decides.
+DOCUMENTED_INPUTS: dict[str, tuple[tuple[str, tuple[str, ...]], ...]] = {
+    "gemini": (
+        (r"^gemini-2\.5-flash$", ("image", "audio", "video")),
+        (r"^gemini-(\d|flash|pro)", ("image", "file", "audio", "video")),
+        (r"^gemma-4-", ("image",)),
+    ),
+    "groq": (
+        (r"^qwen/qwen3\.8-27b$|^meta-models/muse-spark-open$", ("image",)),
+        (r"^openai/gpt-oss-|^llama-3\.", ()),
+    ),
+    "chatgpt": ((r"^gpt-(4o|4\.1|[5-9](\.\d+)?)(-(mini|nano|pro|chat-latest))?(-\d{4}-\d{2}-\d{2})?$", ("image",)),),
+    "claude": ((r"^claude-", ("image", "file")),),
+}
+
+
+def documented_inputs(pid: str, model: str) -> Optional[list[str]]:
+    """What the provider's documentation says the model takes besides text; None when it is not known here."""
+    name = model.removeprefix("models/")
+    for pattern, kinds in DOCUMENTED_INPUTS.get(pid, ()):
+        if re.search(pattern, name, re.IGNORECASE):
+            return list(kinds)
     return None
 
 
@@ -336,7 +365,11 @@ class ProviderRegistry:
 
     @staticmethod
     def _config(raw: dict) -> ProviderConfig:
-        return ProviderConfig(**{k: v for k, v in raw.items() if k in ProviderConfig.__dataclass_fields__})
+        c = ProviderConfig(**{k: v for k, v in raw.items() if k in ProviderConfig.__dataclass_fields__})
+        # A list stored by an earlier version may hold models known by now not to answer in a chat.
+        c.known_models = [m for m in c.known_models if not _NOT_CHAT.search(m)] or c.known_models
+        c.free_models = [m for m in c.free_models if m in set(c.known_models)]
+        return c
 
     def serialize_configs(self) -> dict[str, dict]:
         return {pid: c.to_dict() for pid, c in self.configs.items()}
@@ -397,6 +430,12 @@ class ProviderRegistry:
             return c.free_models, c.free_basis
         return detect_free_models(d, c.base_url or d.default_base_url, [{"id": m} for m in c.known_models])
 
+    def _model_inputs(self, pid: str) -> Optional[dict[str, list[str]]]:
+        """What each model takes besides text: as the provider's model list states it, else as documented."""
+        c = self.configs[pid]
+        found = {m: i for m in c.known_models or ([c.model] if c.model else []) if (i := documented_inputs(pid, m)) is not None}
+        return {**found, **(c.model_inputs or {})} or None
+
     def info(self, pid: str) -> dict:
         d = self.definitions[pid]
         c = self.configs[pid]
@@ -423,7 +462,7 @@ class ProviderRegistry:
             "has_api_key": has_key,
             "api_key_hint": credentials.mask(credentials.get_api_key(pid)) if has_key else None,
             "capabilities": self.capabilities(pid, model).to_dict(),
-            "config": {**c.to_dict(), "free_models": free, "free_basis": basis},
+            "config": {**c.to_dict(), "free_models": free, "free_basis": basis, "model_inputs": self._model_inputs(pid)},
             "model": model,
         }
 
@@ -431,8 +470,8 @@ class ProviderRegistry:
         """Whether images are sent to this model (the provider's selected model when none is given).
 
         The provider's model list decides for the models it describes: a gateway offers models that
-        read images next to models that reject them. For every other model the provider's own
-        switch decides (``images``, by default what the definition says).
+        read images next to models that reject them. Where the list does not say, the provider's
+        documentation does (``DOCUMENTED_INPUTS``). For every other model the provider's own switch decides (``images``, by default what the definition says).
         """
         d, c = self.definitions[pid], self.configs[pid]
         if pid == "claude":
@@ -442,6 +481,8 @@ class ProviderRegistry:
             return "image" in c.model_inputs[model]
         if c.image_models is not None and model in c.known_models:  # stored before model_inputs existed
             return model in c.image_models
+        if model and (documented := documented_inputs(pid, model)) is not None:
+            return "image" in documented
         return d.default_images if c.images is None else c.images
 
     def capabilities(self, pid: str, model: Optional[str] = None) -> Capabilities:

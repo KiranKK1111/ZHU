@@ -55,6 +55,7 @@ Audio is never uploaded and never saved. A question leaves your computer only wh
 | **Free to start** | Two services answer without a key or an account. Google Gemini, Groq and OpenRouter have free tiers. Paid providers and local models (Ollama, LM Studio) work too. |
 | **Send to chat** | One click puts a question into the message boxes of your chat tabs. While you listen, ZHU can do it for every question. You review it and press Send. |
 | **Screenshots** | Capture the screen with one shortcut and send the picture with your question. ZHU keeps itself out of its own screenshots. |
+| **Type copied code** | Copy a code block in ZHU, click in Notepad or a code editor and type anything: the code is typed there, whatever keys you press. Only code copied in ZHU, never text or copies from other programs. |
 | **Knows what a model can read** | The model list marks each model: images, documents, audio, video, or text only. A screenshot is never sent to a model that cannot read it. |
 | **Your resume and the job** | Upload your resume once (a document, or a scan or photo of it) and questions about you are answered from it, in your voice, by every model and on the chat websites. Correct it, keep several, and add the job you are applying for. |
 | **Your layout** | Drag the lines between the questions, the chat and the transcript to size them your way, or fold the questions away. ZHU remembers it. |
@@ -132,6 +133,10 @@ In the panel on the right, upload **your resume** (PDF, Word, text, or a picture
 * **Opacity:** the opacity button in the title bar makes ZHU see-through, so you can read what is behind it. It applies to everything in ZHU, the chat tabs included.
 * **Hide mode:** the eye button in the title bar takes ZHU out of the taskbar, Alt+Tab and screen captures, keeps the main window on top of your other windows, and sets the opacity to 80% (change it as you like while hidden; showing ZHU again brings back your usual opacity). Its tray icon goes too. Over ZHU (its title bar too) the real pointer stands still where it entered, so a screen share shows it stopped, while an arrow that looks just like your own Windows pointer moves for you and takes your clicks, scrolling, typing and title-bar drags; when you leave ZHU the real pointer glides to where you left, and at the window's edges it is back so you can resize (Settings → App → **Freeze the pointer while hidden**). Minimize it and a small floating icon brings it back. ZHU opens the way it closed: hidden again (at the opacity it had) if it was, without ever showing in the taskbar or a screen share while it starts.
 
+### 7. Type code into your editor
+
+Copy a code block in ZHU (its **Copy** button, or Ctrl+C on code in it), click in Notepad or a code editor (VS Code, the JetBrains IDEs, Visual Studio, Notepad++, Sublime Text …) and type anything: each key types the next character of the code, whichever key it is. A chip in the title bar shows how far it got; its ✕ cancels. Code editors indent lines, close brackets and add lines of their own, each in its own way; ZHU presses nothing they react to (it makes each next line while it is still empty), so the code comes out as written. Each editor window keeps its own place in the code: go from one to another and back, and each goes on where it stood. Nothing you press gets through, not even arrows or Delete, and keys you are still pressing when it is done are ignored until you stop. ZHU keeps its own record of the keys, so pauses, Backspace and Ctrl+A with Delete never make it hesitate, in any program. After a mouse click or a selection it looks at the editor first (it reads the text of Notepad and Notepad++, VS Code's line and column, and for every other editor a picture of its window, read on your computer) and goes on from the right place in the code; when it cannot tell, it types nothing and says so. Esc twice pauses, and `Ctrl` `Alt` `T` goes on, or sends the code into a browser, a terminal or any other program. Copying anything else ends it. Only code copied in ZHU is ever typed: text you copy, and anything copied in other programs, never is. **Settings → Typing code** switches it off, or types a word, a line or all of it per key. Shift+click **Copy** to copy only.
+
 ### Keyboard shortcuts
 
 These work from any app. Change them under **Settings → App → Edit shortcuts**.
@@ -141,6 +146,8 @@ These work from any app. Change them under **Settings → App → Edit shortcuts
 | `Ctrl` `Shift` `L` | Start, pause or resume listening |
 | `Ctrl` `Shift` `A` | Screenshot of the whole screen |
 | `Ctrl` `Shift` `C` | Copy the latest question |
+| `Ctrl` `Alt` `T` | Type the copied code here (or go on after Esc) |
+| `Ctrl` `Alt` `X` | Cancel typing the copied code |
 
 The [user manual](docs/USER_MANUAL.md) covers everything in detail.
 
@@ -228,7 +235,7 @@ ZHU
 
 ## Responsible use
 
-ZHU is made for mock interviews, preparation, and meetings where transcription and assistance are permitted. Before you transcribe other people, get the consent that the law and the meeting's rules require. Hide mode keeps ZHU out of a shared screen, so other participants cannot see that it is in use: telling them is up to you.
+ZHU is made for mock interviews, preparation, and meetings where transcription and assistance are permitted. Before you transcribe other people, get the consent that the law and the meeting's rules require. Hide mode keeps ZHU out of a shared screen, so other participants cannot see that it is in use: telling them is up to you. Typing copied code presses keys for you; a coding test or assessment that does not allow outside help or pasting does not allow this either.
 
 ## License
 

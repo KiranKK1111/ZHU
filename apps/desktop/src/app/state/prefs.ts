@@ -47,7 +47,16 @@ export interface Prefs {
   chatFreeOnly: boolean;
   /** The panel on the right (screenshots and resume) is open. */
   sidePanelOpen: boolean;
+  /** Code copied from a code block in ZHU is typed into an editor by whatever keys are pressed there. */
+  typeCopiedCode: boolean;
+  /** How much each key types: a character, a word, a line, or all of it at the first key. */
+  typeUnit: TypeUnit;
+  /** How the editor is treated: "auto" by the program, "plain" exactly as is, "code" with the editor's indentation undone. */
+  typeEditor: TypeEditor;
 }
+
+export type TypeUnit = "char" | "word" | "line" | "all";
+export type TypeEditor = "auto" | "plain" | "code";
 
 export const DEFAULT_PREFS: Prefs = {
   theme: "dark",
@@ -73,7 +82,13 @@ export const DEFAULT_PREFS: Prefs = {
   chatModel: null,
   chatFreeOnly: true,
   sidePanelOpen: true,
+  typeCopiedCode: true,
+  typeUnit: "char",
+  typeEditor: "auto",
 };
+
+const TYPE_UNITS: TypeUnit[] = ["char", "word", "line", "all"];
+const TYPE_EDITORS: TypeEditor[] = ["auto", "plain", "code"];
 
 /** Keep only known, well-typed preferences (older versions stored many more). */
 function pick(raw: Partial<Prefs>): Prefs {
@@ -96,6 +111,8 @@ function pick(raw: Partial<Prefs>): Prefs {
   const homeSplit = (raw as { homeSplit?: unknown }).homeSplit;
   if (raw.questionsSplit === undefined && typeof homeSplit === "number") prefs.questionsSplit = homeSplit;
   if (!Array.isArray(prefs.webChatTabs)) prefs.webChatTabs = [];
+  if (!TYPE_UNITS.includes(prefs.typeUnit)) prefs.typeUnit = DEFAULT_PREFS.typeUnit;
+  if (!TYPE_EDITORS.includes(prefs.typeEditor)) prefs.typeEditor = DEFAULT_PREFS.typeEditor;
   return prefs;
 }
 

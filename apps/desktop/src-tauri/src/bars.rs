@@ -16,6 +16,12 @@
 //! button and no Alt+Tab entry, a window that went behind others could only be found through the
 //! tray. If anything takes that away while ZHU is hidden, the hook below puts it back at once.
 //!
+//! Being on top has a side effect that is undone here: when the window the user works in closes
+//! or is minimized, Windows hands the keyboard to the next window from the top, which is ZHU. The
+//! user did not ask for that, so ZHU passes the keyboard on to the window under it, where it
+//! would have gone without ZHU. A click on ZHU, or ZHU coming forward because it was asked to,
+//! keeps the keyboard as before.
+//!
 //! Three things make the taskbar part more than setting the bit once:
 //!   * The taskbar is only certain to notice the change on a window that is hidden at that moment,
 //!     so a visible window is hidden, changed and shown again (the order Windows documents).
@@ -126,17 +132,22 @@ fn apply_all(app: &AppHandle, hidden: bool) {
 
 #[cfg(windows)]
 mod imp {
-    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::ffi::c_void;
+    use std::sync::atomic::{AtomicBool, AtomicIsize, Ordering};
+    use std::sync::Once;
 
     use tauri::WebviewWindow;
     use windows::core::BOOL;
-    use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
-    use windows::Win32::Graphics::Dwm::{DwmSetWindowAttribute, DWMWA_TRANSITIONS_FORCEDISABLED};
+    use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, RECT, WPARAM};
+    use windows::Win32::Graphics::Dwm::{DwmGetWindowAttribute, DwmSetWindowAttribute, DWMWA_CLOAKED, DWMWA_TRANSITIONS_FORCEDISABLED};
+    use windows::Win32::UI::Accessibility::{SetWinEventHook, HWINEVENTHOOK};
+    use windows::Win32::UI::Input::KeyboardAndMouse::IsWindowEnabled;
     use windows::Win32::UI::Shell::{DefSubclassProc, RemoveWindowSubclass, SetWindowSubclass};
     use windows::Win32::UI::WindowsAndMessaging::{
-        GetForegroundWindow, GetWindowLongPtrW, IsIconic, IsWindowVisible, SetForegroundWindow, SetWindowLongPtrW, SetWindowPos, ShowWindow, GWL_EXSTYLE, HWND_TOPMOST,
-        STYLESTRUCT, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SW_HIDE, SW_SHOW, SW_SHOWNA, WINDOWPOS, WM_NCDESTROY, WM_STYLECHANGING, WM_WINDOWPOSCHANGED,
-        WM_WINDOWPOSCHANGING, WS_EX_TOPMOST,
+        GetForegroundWindow, GetWindow, GetWindowLongPtrW, GetWindowRect, GetWindowThreadProcessId, IsIconic, IsWindow, IsWindowVisible, PostMessageW,
+        SetForegroundWindow, SetWindowLongPtrW, SetWindowPos, ShowWindow, EVENT_SYSTEM_FOREGROUND, GWL_EXSTYLE, GW_HWNDNEXT, HWND_TOPMOST, STYLESTRUCT, SWP_NOACTIVATE,
+        SWP_NOMOVE, SWP_NOSIZE, SW_HIDE, SW_SHOW, SW_SHOWNA, WINDOWPOS, WINEVENT_OUTOFCONTEXT, WM_ACTIVATE, WM_APP, WM_NCDESTROY, WM_STYLECHANGING, WM_WINDOWPOSCHANGED,
+        WM_WINDOWPOSCHANGING, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST,
     };
 
     use super::{ex_style, HIDDEN};
@@ -150,11 +161,78 @@ mod imp {
     const OTHER: usize = 0;
     const MAIN: usize = 1;
 
+    /// The window of another program that was last in front (0: none seen yet).
+    static LAST_OTHER: AtomicIsize = AtomicIsize::new(0);
+    /// Sent to itself by a ZHU window that got the keyboard without a click: once Windows is done
+    /// handing it over, see whether it should go on to the window under ZHU (`pass_on`).
+    const WM_PASS_ON: u32 = WM_APP + 0x5A2;
+
     pub fn install(window: &WebviewWindow) {
         let Ok(hwnd) = window.hwnd() else { return };
         let role = if window.label() == "main" { MAIN } else { OTHER };
         unsafe {
             let _ = SetWindowSubclass(hwnd, Some(subclass), SUBCLASS_ID, role);
+        }
+        // Which window of another program is in front is noted as it changes (on this thread,
+        // which is the one that makes the windows and runs their messages).
+        static WATCH: Once = Once::new();
+        WATCH.call_once(|| unsafe {
+            let _ = SetWinEventHook(EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_FOREGROUND, None, Some(came_in_front), 0, 0, WINEVENT_OUTOFCONTEXT);
+        });
+    }
+
+    /// Windows says which window came in front. It must never panic: it is called by Windows.
+    unsafe extern "system" fn came_in_front(_hook: HWINEVENTHOOK, _event: u32, hwnd: HWND, _object: i32, _child: i32, _thread: u32, _time: u32) {
+        let mut pid = 0u32;
+        unsafe { GetWindowThreadProcessId(hwnd, Some(&mut pid)) };
+        if pid != 0 && pid != std::process::id() {
+            LAST_OTHER.store(hwnd.0 as isize, Ordering::SeqCst);
+        }
+    }
+
+    /// A window the keyboard can go to: one the user sees and can work in.
+    unsafe fn takes_keyboard(hwnd: HWND) -> bool {
+        unsafe {
+            let mut pid = 0u32;
+            GetWindowThreadProcessId(hwnd, Some(&mut pid));
+            let style = GetWindowLongPtrW(hwnd, GWL_EXSTYLE) as u32;
+            let mut cloaked = 0u32;
+            let _ = DwmGetWindowAttribute(hwnd, DWMWA_CLOAKED, (&mut cloaked as *mut u32).cast(), std::mem::size_of::<u32>() as u32);
+            let mut rect = RECT::default();
+            let sized = GetWindowRect(hwnd, &mut rect).is_ok() && rect.right > rect.left && rect.bottom > rect.top;
+            pid != std::process::id()
+                && IsWindowVisible(hwnd).as_bool()
+                && !IsIconic(hwnd).as_bool()
+                && IsWindowEnabled(hwnd).as_bool()
+                && style & (WS_EX_TOOLWINDOW.0 | WS_EX_NOACTIVATE.0) == 0
+                && cloaked == 0
+                && sized
+        }
+    }
+
+    /// A window of a hidden ZHU has the keyboard, and not by a click. If the window that had it
+    /// is gone (closed, hidden or minimized), Windows only gave it to ZHU because ZHU is on top:
+    /// it goes on to the window under ZHU. Otherwise ZHU was brought forward on purpose.
+    unsafe fn pass_on(hwnd: HWND) {
+        unsafe {
+            let last = HWND(LAST_OTHER.load(Ordering::SeqCst) as *mut c_void);
+            if last.0.is_null() || GetForegroundWindow() != hwnd {
+                return;
+            }
+            let there = IsWindow(Some(last)).as_bool() && IsWindowVisible(last).as_bool() && !IsIconic(last).as_bool();
+            if there {
+                return;
+            }
+            let mut next = GetWindow(hwnd, GW_HWNDNEXT);
+            // (Never endlessly: a broken chain of windows ends the search.)
+            for _ in 0..2000 {
+                let Ok(window) = next else { return };
+                if takes_keyboard(window) {
+                    let _ = SetForegroundWindow(window);
+                    return;
+                }
+                next = GetWindow(window, GW_HWNDNEXT);
+            }
         }
     }
 
@@ -212,6 +290,15 @@ mod imp {
             } else if msg == WM_WINDOWPOSCHANGED && role == MAIN {
                 // The main window was moved or shown, or got a new place among the windows.
                 unsafe { keep_on_top(hwnd) };
+            } else if msg == WM_ACTIVATE && wparam.0 & 0xFFFF == 1 && lparam.0 == 0 {
+                // It got the keyboard without a click, and not from another ZHU window: looked
+                // at once Windows is done handing it over.
+                unsafe {
+                    let _ = PostMessageW(Some(hwnd), WM_PASS_ON, WPARAM(0), LPARAM(0));
+                }
+            } else if msg == WM_PASS_ON {
+                unsafe { pass_on(hwnd) };
+                return LRESULT(0);
             }
         }
         if msg == WM_NCDESTROY {

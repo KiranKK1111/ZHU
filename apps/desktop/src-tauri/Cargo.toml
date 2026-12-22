@@ -31,15 +31,30 @@ log = "0.4"
 # Windows itself whether it is really visible and on top (bubble.rs; the library only remembers
 # what it last set), the resize cursors at the window edges are ZHU's own (resize_cursor.rs), and
 # the switch that takes ZHU out of the taskbar and Alt+Tab (bars.rs; the library's skipTaskbar
-# leaves a window in Alt+Tab).
+# leaves a window in Alt+Tab). Typing copied code (typeahead/) needs the keyboard hook, the
+# clipboard's sequence number, whether a program runs as administrator, and (UI Automation) the
+# editor's text before the cursor, to find the place in the code again after the user edits.
 [target.'cfg(windows)'.dependencies]
 windows = { version = "0.62", features = [
+  "Foundation",
+  "Foundation_Collections",
+  "Globalization",
+  "Graphics_Imaging",
+  "Media_Ocr",
+  "Storage_Streams",
   "Win32_Foundation",
   "Win32_Graphics_Dwm",
   "Win32_Graphics_Gdi",
+  "Win32_Security",
+  "Win32_Storage_Xps",
+  "Win32_System_Com",
+  "Win32_System_DataExchange",
+  "Win32_System_Diagnostics_ToolHelp",
   "Win32_System_LibraryLoader",
   "Win32_System_Registry",
   "Win32_System_Threading",
+  "Win32_System_Variant",
+  "Win32_UI_Accessibility",
   "Win32_UI_HiDpi",
   "Win32_UI_Input_KeyboardAndMouse",
   "Win32_UI_Shell",

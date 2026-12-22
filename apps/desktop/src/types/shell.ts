@@ -11,21 +11,52 @@ export interface EngineInfo {
   stuck?: boolean;
 }
 
-export type HotkeyAction = "toggle_listening" | "capture_screen" | "copy_latest_question";
+export type HotkeyAction = "toggle_listening" | "capture_screen" | "copy_latest_question" | "type_code" | "cancel_typing";
 
-export const HOTKEY_ACTIONS: HotkeyAction[] = ["toggle_listening", "capture_screen", "copy_latest_question"];
+export const HOTKEY_ACTIONS: HotkeyAction[] = ["toggle_listening", "capture_screen", "copy_latest_question", "type_code", "cancel_typing"];
 
 export const DEFAULT_HOTKEYS: Record<HotkeyAction, string> = {
   toggle_listening: "CommandOrControl+Shift+L",
   capture_screen: "CommandOrControl+Shift+A",
   copy_latest_question: "CommandOrControl+Shift+C",
+  type_code: "CommandOrControl+Alt+T",
+  cancel_typing: "CommandOrControl+Alt+X",
 };
 
 export const HOTKEY_LABELS: Record<HotkeyAction, string> = {
   toggle_listening: "Start, pause or resume listening",
   capture_screen: "Screenshot of the whole screen",
   copy_latest_question: "Copy the latest question",
+  type_code: "Type the copied code here (or go on after Esc)",
+  cancel_typing: "Cancel typing the copied code",
 };
+
+// ------------------------------------------------------------------ typing copied code
+/** What ZHU's page copies: a code block (its Copy button), a selection inside one, or text. */
+export type CopyKind = "code_block" | "selection" | "text";
+
+/** Copied code waiting to be typed into an editor (src-tauri/src/typeahead). */
+export interface TypingStatus {
+  /** "armed": ready, nothing typed yet. "lost": nothing is typed until ZHU knows its place in the code again. */
+  state: "idle" | "armed" | "typing" | "paused" | "lost";
+  /** Steps typed and in all (a step is a character, or a line break with its indentation). */
+  typed: number;
+  total: number;
+  lines: number;
+  chars: number;
+  language: string | null;
+  source: "code_block" | "selection" | "chat_tab" | "shortcut" | null;
+  /** The program it types into, once known ("VS Code"). */
+  target: string | null;
+  enabled: boolean;
+}
+
+export type TypingNoticeKind = "armed" | "done" | "cancelled" | "replaced" | "expired" | "elevated" | "click_editor" | "nothing" | "off" | "here" | "lost" | "blind" | "error";
+
+export interface TypingEvent {
+  status: TypingStatus;
+  notice: { kind: TypingNoticeKind; app: string | null } | null;
+}
 
 export type TrayAction = "toggle_listening" | "open_settings";
 

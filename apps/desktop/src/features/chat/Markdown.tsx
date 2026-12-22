@@ -7,6 +7,7 @@ import rehypeHighlight from "rehype-highlight";
 import rehypeKatex from "rehype-katex";
 import remarkGfm from "remark-gfm";
 import remarkMath from "remark-math";
+import { usePrefs } from "@/app/state/prefs";
 import { toast } from "@/app/state/ui";
 import { copyText, openExternal } from "@/services/shell";
 import { cn } from "@/utils/cn";
@@ -51,22 +52,33 @@ function codeLanguage(node: HastNode | undefined): string {
   return lang ? lang.slice(9) : "";
 }
 
+/**
+ * A code block with its language and a Copy button. With "Type copied code" on (Settings), the code
+ * copied here is also ready to type into an editor by pressing any keys there (see
+ * src-tauri/src/typeahead); Shift+click copies it only.
+ */
 function CodeBlock({ node, children }: { node?: HastNode; children?: ReactNode }) {
   const [copied, setCopied] = useState(false);
+  const typeable = usePrefs((p) => p.typeCopiedCode);
   const language = codeLanguage(node);
-  const copy = () => {
-    void copyText(nodeText(node).replace(/\n$/, ""))
+  const copy = (e: React.MouseEvent) => {
+    void copyText(nodeText(node).replace(/\n$/, ""), { kind: e.shiftKey ? "text" : "code_block", language })
       .then(() => {
         setCopied(true);
         setTimeout(() => setCopied(false), 1600);
       })
-      .catch((e) => toast.error("Copy failed", errorMessage(e)));
+      .catch((err) => toast.error("Copy failed", errorMessage(err)));
   };
   return (
-    <div className="zhu-md-code">
+    <div className="zhu-md-code" data-language={language || undefined}>
       <div className="zhu-md-code-bar">
         <span>{language || "code"}</span>
-        <button type="button" onClick={copy} aria-label="Copy code">
+        <button
+          type="button"
+          onClick={copy}
+          aria-label="Copy code"
+          title={typeable ? "Copy. Then type anything in your editor and this code is typed there. Shift+click: copy only." : undefined}
+        >
           {copied ? <Check className="h-3.5 w-3.5" aria-hidden /> : <Copy className="h-3.5 w-3.5" aria-hidden />}
           {copied ? "Copied" : "Copy"}
         </button>

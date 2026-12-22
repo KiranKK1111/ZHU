@@ -8,10 +8,12 @@ import { inTauri } from "@/services/shell";
 import { HideFromBarsButton } from "./HideFromBarsButton";
 import { ListeningControl } from "./ListeningControl";
 import { OpacityButton } from "./OpacityButton";
+import { TypingChip } from "./TypingChip";
 import { Logo } from "./Logo";
 
 /**
- * Custom title bar: the logo, listening (start, pause, stop, with the recording state), buttons
+ * Custom title bar: the logo, copied code waiting to be typed (TypingChip, only while there is
+ * some), listening (start, pause, stop, with the recording state), buttons
  * for opacity, the taskbar switch, the screenshots panel and Settings, and the window controls.
  * data-tauri-drag-region marks the background as the native drag area, so Tauri handles dragging,
  * double-click maximize and Windows Snap.
@@ -27,6 +29,7 @@ export function TitleBar() {
         <Logo size={20} withWordmark />
       </div>
       <div className="flex items-center gap-1">
+        {inTauri ? <TypingChip /> : null}
         <ListeningControl />
         <span aria-hidden className="mx-1 h-5 w-px bg-border-subtle" />
         {inTauri ? <OpacityButton /> : null}

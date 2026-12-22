@@ -5,7 +5,8 @@
 //! process: engine.rs supervises it, embedded.rs loads it), how see-through ZHU is (opacity.rs), the switch that takes ZHU out of the taskbar, Alt+Tab and
 //! screen captures (bars.rs), and the embedded web chat tabs (webchat.rs). Everything here uses
 //! documented Tauri and Windows behavior. The app stays an ordinary, visible process: no process
-//! hiding. With the hide switch on, its windows are still on the user's screen, on top of other
+//! hiding. Code copied in ZHU can be typed into an editor by whatever keys the user presses
+//! (typeahead/). With the hide switch on, its windows are still on the user's screen, on top of other
 //! windows, and Windows leaves them out of screenshots, recordings and screen sharing.
 
 mod bars;
@@ -17,6 +18,7 @@ mod opacity;
 mod pointer_freeze;
 mod resize_cursor;
 mod start_state;
+mod typeahead;
 mod webchat;
 
 use engine::{EngineInfo, EngineSupervisor};
@@ -29,10 +31,12 @@ use tauri::tray::{MouseButton, MouseButtonState, TrayIcon, TrayIconBuilder, Tray
 use tauri::{AppHandle, Emitter, Manager, WindowEvent};
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, Shortcut, ShortcutState};
 
-pub const HOTKEY_ACTIONS: [&str; 3] = [
+pub const HOTKEY_ACTIONS: [&str; 5] = [
     "toggle_listening",
     "capture_screen",
     "copy_latest_question",
+    "type_code",
+    "cancel_typing",
 ];
 
 fn default_hotkeys() -> HashMap<String, String> {
@@ -40,6 +44,8 @@ fn default_hotkeys() -> HashMap<String, String> {
         ("toggle_listening", "CommandOrControl+Shift+L"),
         ("capture_screen", "CommandOrControl+Shift+A"),
         ("copy_latest_question", "CommandOrControl+Shift+C"),
+        ("type_code", "CommandOrControl+Alt+T"),
+        ("cancel_typing", "CommandOrControl+Alt+X"),
     ]
     .into_iter()
     .map(|(a, k)| (a.to_string(), k.to_string()))
@@ -437,8 +443,14 @@ fn register_hotkeys(app: &AppHandle, map: &HashMap<String, String>) -> HashMap<S
     result
 }
 
-/// Every shortcut is carried out by the main window's page.
+/// Every shortcut is carried out by the main window's page, except the two for typing copied
+/// code: they act on the window in front at the moment they are pressed (typeahead/).
 fn handle_hotkey(app: &AppHandle, action: &str) {
+    match action {
+        "type_code" => return typeahead::shortcut_type_here(),
+        "cancel_typing" => return typeahead::shortcut_cancel(),
+        _ => {}
+    }
     #[derive(Serialize, Clone)]
     struct Payload<'a> {
         action: &'a str,
@@ -578,7 +590,12 @@ pub fn run() {
             webchat::webchat_navigate,
             webchat::webchat_tabs,
             webchat::webchat_clear_data,
-            webchat::webchat_deliver
+            webchat::webchat_deliver,
+            typeahead::clipboard_copy,
+            typeahead::typing_configure,
+            typeahead::typing_status,
+            typeahead::typing_cancel,
+            typeahead::typing_page_focus
         ])
         .setup(move |app| {
             let handle = app.handle().clone();
@@ -594,6 +611,7 @@ pub fn run() {
             register_hotkeys(&handle, &default_hotkeys());
             supervisor.start_at_launch(&handle);
             bubble::start_watchdog(app.handle());
+            typeahead::install(&handle);
             if let Some(level) = start.opacity_at_start() {
                 opacity::set(&handle, level);
             }

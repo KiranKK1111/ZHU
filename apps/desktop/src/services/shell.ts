@@ -6,7 +6,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { emit, listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import type { EngineInfo, HotkeyAction, WebChatBounds, WebChatDeliverPayload, WebChatDeliverResult, WebChatTabSnapshot, WindowKind } from "@/types/shell";
+import type { CopyKind, EngineInfo, HotkeyAction, TypingStatus, WebChatBounds, WebChatDeliverPayload, WebChatDeliverResult, WebChatTabSnapshot, WindowKind } from "@/types/shell";
 
 export const inTauri: boolean = typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
 
@@ -59,6 +59,12 @@ export const shell = {
   webchatTabs: () => call<WebChatTabSnapshot[]>("webchat_tabs"),
   webchatClearData: () => call<void>("webchat_clear_data"),
   webchatDeliver: (id: string, payload: WebChatDeliverPayload) => call<WebChatDeliverResult>("webchat_deliver", { id, payload }),
+  // Typing copied code into an editor (src-tauri/src/typeahead).
+  typingConfigure: (enabled: boolean, unit: string, editor: string) => call<void>("typing_configure", { enabled, unit, editor }),
+  typingStatus: () => call<TypingStatus>("typing_status"),
+  typingCancel: () => call<void>("typing_cancel"),
+  /** ZHU's page has the keyboard, or lost it (with ZHU in front, a chat website in ZHU then has it). */
+  typingPageFocus: (focused: boolean) => call<void>("typing_page_focus", { focused }),
 };
 
 export async function onShellEvent<T>(name: string, handler: (payload: T) => void): Promise<UnlistenFn> {
@@ -75,13 +81,15 @@ export async function broadcast<T>(name: string, payload: T): Promise<void> {
   }
 }
 
-export async function copyText(text: string): Promise<void> {
-  if (inTauri) {
-    const { writeText } = await import("@tauri-apps/plugin-clipboard-manager");
-    await writeText(text);
-    return;
-  }
+/**
+ * Copy text. In the app every copy goes through the shell, which notes that ZHU wrote the
+ * clipboard and what it was: code copied from a code block becomes ready to type into an editor
+ * (see src-tauri/src/typeahead); any other copy is text. Resolves true when code is ready to type.
+ */
+export async function copyText(text: string, opts: { kind?: CopyKind; language?: string | null } = {}): Promise<boolean> {
+  if (inTauri) return invoke<boolean>("clipboard_copy", { text, kind: opts.kind ?? "text", language: opts.language || null });
   await navigator.clipboard.writeText(text);
+  return false;
 }
 
 export async function openExternal(url: string): Promise<void> {

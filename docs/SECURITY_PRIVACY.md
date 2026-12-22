@@ -38,7 +38,7 @@ The engine is an HTTP/WebSocket server bound to **127.0.0.1 only**.
 | Orphaned engine keeps recording | The engine runs inside ZHU's own process, so it cannot outlive it. On quit it is stopped in order first (listening stops, the database closes) |
 | Malicious input | All request bodies are validated by Pydantic with length limits. Screenshot and model paths are resolved server-side from IDs, never from client-supplied paths |
 
-The webview's Tauri capability set is minimal: window controls, events, writing text to the clipboard, opening URLs, and autostart. There is **no file-system or shell access** from the UI. The content security policy limits connections to `ipc:` and `127.0.0.1`.
+The webview's Tauri capability set is minimal: window controls, events, opening URLs, and autostart. Copying goes through ZHU's own clipboard command, which writes text only. There is **no file-system or shell access** from the UI. The content security policy limits connections to `ipc:` and `127.0.0.1`.
 
 ### Embedded chat websites
 
@@ -84,6 +84,16 @@ The eye button in the title bar, and the same entry in the tray menu, hide ZHU a
 * **The process is not hidden.** ZHU (`zhu.exe`) stays in Task Manager. The recording state is still shown in the title bar (§2). Hiding ZHU also sets its opacity to 80%; that changes only how ZHU looks on your screen.
 
 The consent rules in §2 apply whether or not ZHU is hidden: other participants cannot see from a shared screen that ZHU is in use, so telling them is up to you.
+
+### Typing copied code
+
+Code copied in ZHU can be typed into an editor by the keys you press there (Settings → Typing code; the user manual explains it). For that:
+
+* **ZHU knows which copies are its own.** Every copy in ZHU's page goes through the shell, which writes the clipboard and notes the number Windows gives that change. Only code copied in ZHU is ever typed: a code block's Copy button, Ctrl+C on code inside a code block, or a copy inside a chat website in ZHU that is clearly code. ZHU does not read the clipboard otherwise: it reads it only to check that armed code is still what the clipboard holds, and, while ZHU is in front with a chat website focused, to see whether what was copied there is code. Anything copied in other programs is never typed and never kept.
+* **A keyboard hook, only while code is ready.** ZHU installs a Windows low-level keyboard hook when code becomes ready to type and removes it when typing ends, is cancelled or expires (three minutes unused, or a new copy). The hook sees which keys are pressed; it never records them, never stores them, and keeps none of what you type. In Notepad and known code editors (others only after the "Type the copied code" shortcut) it keeps the keys you press from reaching the program and types the next piece of the code instead, and for a moment after the code is complete it keeps the keys you are still pressing; shortcuts with Ctrl, Alt or the Windows key, Shift and the lock and media keys, and every key in other windows pass untouched. Keys typed by programs are ignored. The armed code is held in memory only. To know its place, ZHU looks at the editor it is typing into, and only that one, only while copied code is being typed: the text around the cursor, or in VS Code the line and column in its status bar. It keeps the text that stood there when typing began, in memory, until typing ends; none of it is stored or sent.
+* **The mouse, only whether a button was pressed in the editor.** While the keyboard hook is installed, a mouse hook is too. It looks at one thing: a button going down, and which program window it went down in (a click in the editor may have moved the cursor, so the next key looks first). It does not record where the pointer is or what was clicked, keeps nothing, and holds nothing back from any program.
+* **A picture of the editor's window, for editors that show nothing else.** Where an editor gives neither its text nor a line and column, ZHU takes a picture of that editor's window (that window only, never the whole screen, and never another program's) at the moments it has to find its place: when typing begins, and at the next key after a click, a selection or a shortcut that changes the text. Not while you simply type or pause. Windows' own text recognition reads the words in it, on this computer. The picture and the words are used for that moment and dropped; ZHU keeps only a few words that stood around the cursor when typing began, in memory, until typing ends. Nothing of it is written to disk, logged or sent anywhere.
+* **Keys typed by ZHU are marked as typed by a program**, as Windows marks all such keys. Windows does not let ZHU type into programs that run as administrator, and ZHU does not try.
 
 ## 5. Credentials
 

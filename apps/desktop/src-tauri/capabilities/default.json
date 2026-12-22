@@ -19,7 +19,6 @@
     "core:window:allow-show",
     "core:window:allow-set-focus",
     "core:event:default",
-    "clipboard-manager:allow-write-text",
     "opener:allow-open-url",
     "autostart:allow-enable",
     "autostart:allow-disable",

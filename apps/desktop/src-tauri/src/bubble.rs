@@ -15,7 +15,7 @@ use tauri::{AppHandle, Emitter, LogicalSize, Manager, Monitor, PhysicalPosition,
 use crate::AppState;
 
 pub const LABEL: &str = "bubble";
-/// Logical size of the window: a 52 px icon with room around it for its shadow and badge.
+/// Logical size of the window: a 52 px icon with room around it for its badge and for growing a little under the pointer.
 const SIZE: f64 = 76.0;
 /// Distance from the corner of the work area for the first placement.
 const MARGIN: f64 = 20.0;

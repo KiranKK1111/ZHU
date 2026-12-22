@@ -170,14 +170,15 @@ html.zhu-cursor-at-edge * {
   cursor: none !important;
 }
 
-/* The floating icon (BubbleApp): lifted off the desktop, livelier under the pointer. */
+/*
+ * The floating icon (BubbleApp): the icon alone, with nothing drawn around it. A shadow shows as a
+ * pale rim around the icon on a light desktop, so there is none. Livelier under the pointer.
+ */
 .zhu-bubble {
-  filter: drop-shadow(0 6px 12px rgba(40, 30, 120, 0.45)) drop-shadow(0 1px 2px rgba(0, 0, 0, 0.35));
-  transition: transform var(--zhu-motion-fast) var(--zhu-ease-standard), filter var(--zhu-motion-fast) var(--zhu-ease-standard);
+  transition: transform var(--zhu-motion-fast) var(--zhu-ease-standard);
 }
 .zhu-bubble:hover {
   transform: scale(1.07);
-  filter: drop-shadow(0 8px 16px rgba(40, 30, 120, 0.55)) drop-shadow(0 1px 2px rgba(0, 0, 0, 0.35));
 }
 .zhu-bubble:active {
   transform: scale(0.96);

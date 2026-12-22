@@ -12,6 +12,7 @@ import { ModelSetup } from "@/components/setup/ModelSetup";
 import { useCaptureActions, useListeningActions, useQuestionActions } from "@/hooks/useActions";
 import { useEventStream } from "@/hooks/useEventStream";
 import { useLatest } from "@/hooks/useMisc";
+import { useTypingIntegration } from "@/hooks/useTyping";
 import { useSessionData } from "@/hooks/useSessionData";
 import { api } from "@/services/engine";
 import { inTauri, onShellEvent, shell } from "@/services/shell";
@@ -35,6 +36,7 @@ function MainConnected() {
   useEventStream("main");
   useSessionData();
   useShellIntegration();
+  useTypingIntegration();
   const models = useQuery({ queryKey: qk.models, queryFn: api.models, staleTime: 60_000 });
   const skipped = usePrefs((p) => p.modelSetupSkipped);
   const setupOpen = useNav((s) => s.setupOpen);

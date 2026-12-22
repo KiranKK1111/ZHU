@@ -1,8 +1,8 @@
 import { useQuery } from "@tanstack/react-query";
-import { AppWindow, Briefcase, Database, FileText, Keyboard, MessageSquareText, MessagesSquare, Mic, RotateCcw, Sparkles, Trash2, type LucideIcon } from "lucide-react";
+import { AppWindow, Briefcase, Database, FileText, Keyboard, MessageSquareText, MessagesSquare, Mic, RotateCcw, Sparkles, TextCursorInput, Trash2, type LucideIcon } from "lucide-react";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { qk } from "@/app/providers/queryKeys";
-import { usePrefs } from "@/app/state/prefs";
+import { usePrefs, type TypeEditor, type TypeUnit } from "@/app/state/prefs";
 import { toast, useNav } from "@/app/state/ui";
 import { Button } from "@/components/primitives/Button";
 import { Segmented, Select, Switch } from "@/components/primitives/Controls";
@@ -19,7 +19,7 @@ import { autostart, inTauri, shell } from "@/services/shell";
 import { DEFAULT_HOTKEYS, HOTKEY_ACTIONS, HOTKEY_LABELS, type HotkeyAction } from "@/types/shell";
 import { cn } from "@/utils/cn";
 import { errorMessage } from "@/utils/format";
-import { toAccelerator } from "@/utils/hotkeys";
+import { acceleratorLabel, toAccelerator } from "@/utils/hotkeys";
 import { LISTEN_SOURCES, listenSources, listenSourcesOption, listenSourcesPatch } from "@/utils/listenSources";
 import { ModelsSection } from "./ModelsSection";
 import { useEngineSettings } from "./useEngineSettings";
@@ -28,12 +28,13 @@ const SECTIONS: { id: string; label: string; icon: LucideIcon; description: stri
   { id: "answers", label: "Answers", icon: Sparkles, description: "Which AI models answer, and how the answers should read." },
   { id: "listening", label: "Listening", icon: Mic, description: "What ZHU listens to. Recording starts only when you press Start listening." },
   { id: "chats", label: "Chat tabs", icon: MessagesSquare, description: "How detected questions and screenshots reach the chat tabs." },
+  { id: "typing", label: "Typing code", icon: TextCursorInput, description: "Code copied in ZHU, typed into your editor by whatever keys you press." },
   { id: "app", label: "App", icon: AppWindow, description: "Appearance, startup and keyboard shortcuts." },
   { id: "data", label: "Your data", icon: Database, description: "Everything is stored on this computer." },
 ];
 
 /**
- * Settings: five groups, each a short list of rows. The two long lists (AI models and keyboard
+ * Settings: six groups, each a short list of rows. The two long lists (AI models and keyboard
  * shortcuts) open in their own dialog, so the page itself stays one screen of decisions.
  */
 export default function SettingsScreen() {
@@ -104,6 +105,9 @@ export default function SettingsScreen() {
             <Card>
               <WebChatOptions />
             </Card>
+          </Section>
+          <Section id="typing">
+            <Typing onEditShortcuts={() => setShortcutsOpen(true)} />
           </Section>
           <Section id="app">
             <General onEditShortcuts={() => setShortcutsOpen(true)} />
@@ -352,6 +356,65 @@ function Listening() {
           <GpuDriverWarning warning={models.data.gpu.warning} />
         </div>
       ) : null}
+    </Card>
+  );
+}
+
+// ------------------------------------------------------------------ typing code
+const TYPE_UNITS: { value: TypeUnit; label: string }[] = [
+  { value: "char", label: "A character" },
+  { value: "word", label: "A word" },
+  { value: "line", label: "A line" },
+  { value: "all", label: "All of it" },
+];
+
+const TYPE_EDITORS: { value: TypeEditor; label: string }[] = [
+  { value: "auto", label: "Automatic" },
+  { value: "code", label: "Code editor" },
+  { value: "plain", label: "Exactly as written" },
+];
+
+/** Typing code copied in ZHU into an editor (src-tauri/src/typeahead). */
+function Typing({ onEditShortcuts }: { onEditShortcuts: () => void }) {
+  const enabled = usePrefs((p) => p.typeCopiedCode);
+  const unit = usePrefs((p) => p.typeUnit);
+  const editor = usePrefs((p) => p.typeEditor);
+  const hotkeys = usePrefs((p) => p.hotkeys);
+  const set = usePrefs((p) => p.set);
+  return (
+    <Card>
+      <Row
+        title="Type copied code"
+        description="Copy a code block in ZHU (its Copy button, or Ctrl+C on code in it), click in Notepad or a code editor and type anything: the code is typed there, whatever keys you press. Only code copied in ZHU: text you copy, and anything copied in other programs, is never typed. Shift+click Copy to copy only."
+        control={<Switch checked={enabled} label="Type copied code" onCheckedChange={(v) => set({ typeCopiedCode: v })} />}
+      />
+      <Row
+        title="Each key types"
+        description="All of it types the whole code at the first key, at a steady pace."
+        control={<Segmented label="Each key types" value={unit} onValueChange={(v) => set({ typeUnit: v })} options={TYPE_UNITS} />}
+      />
+      <Row
+        title="Editor"
+        description="Code editors indent new lines and close brackets by themselves; ZHU undoes that, so the code comes out as written. Automatic knows Notepad, VS Code, Cursor, the JetBrains IDEs, Visual Studio, Notepad++, Sublime Text and code sites in a browser; other programs get the code exactly as written."
+        control={<Select label="Editor" value={editor} onValueChange={(v) => set({ typeEditor: v as TypeEditor })} options={TYPE_EDITORS} className="w-52" />}
+      />
+      <Row
+        title="While it types"
+        description={
+          <span className="flex flex-wrap items-center gap-x-1.5 gap-y-1">
+            Nothing you press reaches the editor: every key types the code, the arrows, Delete and a single Esc too, so the cursor never moves in the middle of it. Delete, select or click and type on: ZHU sees where you are in the code (Notepad, WordPad, VS Code and the editors made from it; in others Backspace takes back the last piece), and types nothing when it cannot tell. Esc twice pauses, and shortcuts with Ctrl or Alt work as usual. When the code is complete, the keys you are still pressing are ignored until you stop for a moment.
+            <Kbd>{acceleratorLabel(hotkeys.type_code)}</Kbd>
+            goes on after a pause, and sends the code to a browser, a terminal or any other program.
+            <Kbd>{acceleratorLabel(hotkeys.cancel_typing)}</Kbd>
+            or the ✕ in the title bar cancels. It also ends when you copy something else.
+          </span>
+        }
+        control={
+          <Button variant="secondary" icon={<Keyboard className="h-4 w-4" />} onClick={onEditShortcuts}>
+            Edit shortcuts
+          </Button>
+        }
+      />
     </Card>
   );
 }

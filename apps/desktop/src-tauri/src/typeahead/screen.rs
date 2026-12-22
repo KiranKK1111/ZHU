@@ -407,12 +407,16 @@ fn runs(found: Vec<Anchor>, rows: &[Row], hint: f32) -> Vec<Run> {
     let rough = if near.len() >= 3 {
         median(&mut near)
     } else {
-        // Few lines to go by (a few typed, or few read): the distance most pairs agree on, and
-        // among equals that of the lines closest to each other, which have the least room for a
-        // hole between them. Never one smaller than the cursor is tall: no row is.
-        let fits = |step: f32| step >= 0.93 * hint && step <= 3.0 * hint;
+        // Few lines to go by (a few typed, or few read). Lines next to each other have the least
+        // room for a hole between them, so theirs is the distance, if there are any; lines far
+        // apart on either side of a hole agree with each other on a distance that is too small.
+        // Else the distance most pairs agree on, and among equals that of the lines closest to
+        // each other. Never one much smaller than the cursor is tall: no row is (the cursor
+        // is measured a little taller than the row in some editors: 26 to 23 in VS Code).
+        let fits = |step: f32| step >= 0.8 * hint && step <= 3.0 * hint;
         let support = |step: f32| steps.iter().filter(|s| (s.1 - step).abs() <= 0.08 * step).count();
-        steps.iter().filter(|s| fits(s.1)).max_by(|a, b| support(a.1).cmp(&support(b.1)).then(b.0.cmp(&a.0))).map(|s| s.1)
+        let close = steps.iter().filter(|s| s.0 <= 3 && fits(s.1)).max_by(|a, b| support(a.1).cmp(&support(b.1)).then(a.1.total_cmp(&b.1)));
+        close.or_else(|| steps.iter().filter(|s| fits(s.1)).max_by(|a, b| support(a.1).cmp(&support(b.1)).then(b.0.cmp(&a.0)))).map(|s| s.1)
     };
     let mut agreeing: Vec<f32> = steps.iter().map(|s| s.1).filter(|step| rough.is_none_or(|r| (step - r).abs() <= 0.08 * r)).collect();
     let pitch = median(&mut agreeing).filter(|p| *p > 4.0).unwrap_or(hint);
@@ -713,8 +717,8 @@ pub fn look(view: &View, known: &Known) -> Look {
                     // A later line of the code may have come up into the cursor's row without
                     // being found by its letters (a line read badly, or only begun): each is
                     // tried there, and it counts when it is one only.
+                    // (An empty line of the code too: `hole` knows it by the lines under it.)
                     let later: Vec<Seen> = (k + 1..lines.len())
-                        .filter(|k2| !lines[*k2].blank())
                         .filter_map(|k2| {
                             let up = Run { y0: run.y0 + (k as f32 - k2 as f32) * run.pitch, pitch: run.pitch, anchors: Vec::new() };
                             Sight { view, known, rows: &rows, lines: &lines, runs: &all, run: &up, grid, caret, k: k2 }.hole(now.as_ref())
@@ -891,18 +895,35 @@ impl Sight<'_> {
     /// first column, with the cursor at its beginning, and above it stand the lines of the code
     /// up to an earlier one (or, with all of the beginning gone, what stood above the code when
     /// typing began). None: that is not what the picture shows, or not for one place only.
+    ///
+    /// The cursor's line may be an empty line of the code (a line taken away whole, with a triple
+    /// click say, leaves the cursor on the empty line that came after it). It has no letters to
+    /// know it by: its row is empty, and the lines of the code that come after it stand right
+    /// under it.
     fn hole(&self, now: Option<&Around>) -> Option<Seen> {
         let (k, grid, caret, known) = (self.k, &self.grid, self.caret, self.known);
-        if !known.edited || k == 0 || k >= self.lines.len() || self.lines[k].blank() || self.lines[k].start >= known.reached {
+        if !known.edited || k == 0 || k >= self.lines.len() || self.lines[k].start >= known.reached {
             return None;
         }
         let at_col = grid.col(caret.x) + 0.1;
-        if at_col.round() != 0.0 || (at_col - at_col.round()).abs() > 0.35 || self.is(k, 0, Some(caret.x)) != Is::There {
+        if at_col.round() != 0.0 || (at_col - at_col.round()).abs() > 0.35 {
             return None;
         }
         let y = |rows_up: usize| self.run.y(k) - rows_up as f32 * self.run.pitch;
         let widest = self.lines.iter().map(|l| l.cols()).max().unwrap_or(0).max(40);
         let empty = |y: f32| (self.view.ink)(grid.x(0, 0) - 0.45 * grid.cell, grid.x(widest, 0), y - 0.25 * self.run.pitch, y + 0.25 * self.run.pitch).is_none();
+        if self.lines[k].blank() {
+            // (The cursor itself is drawn in that row: what is before and after it is looked at.)
+            let (top, bottom) = (y(0) - 0.25 * self.run.pitch, y(0) + 0.25 * self.run.pitch);
+            let bare = (self.view.ink)(grid.x(0, 0) - 0.45 * grid.cell, caret.x - 2.5, top, bottom).is_none() && (self.view.ink)(caret.x + 2.5, grid.x(widest, 0), top, bottom).is_none();
+            // Under it: the next lines of the code that were typed to their end, two at most.
+            let below: Vec<usize> = (k + 1..self.lines.len()).filter(|j| !self.lines[*j].blank() && self.lines[*j].end() <= known.reached).take(2).collect();
+            if !bare || below.is_empty() || !below.iter().all(|j| self.stands_at(*j, self.run.y(*j))) {
+                return None;
+            }
+        } else if self.is(k, 0, Some(caret.x)) != Is::There {
+            return None;
+        }
         // The lines up to `a` stand right above the cursor's line: the last three that show
         // something in their rows, and an empty row where the line just above is an empty one.
         let above = |a: usize| {
@@ -1389,6 +1410,15 @@ mod tests {
         // There with the user's own text after it instead: not for guessing.
         let page = Screen::new(&CODE[..n], "something of my own");
         assert!(matches!(see(&page, end, true, None), Seen::Unsure(_)));
+        // A whole line gone (chosen with a triple click and deleted) just above an empty line of
+        // the code: the cursor is left on that empty line, which has no letters to know it by.
+        let (from, until, end) = (at("    public static"), at("\n        // Remove"), at(").toLowerCase") + 8);
+        let page = Screen::new(&CODE[..from], &CODE[until..end]);
+        assert_eq!(see(&page, end, true, None), Seen::At(Place::Missing { at: from, until, over: end - until, blank: false }));
+        // An empty line of the code with nothing gone above it is not taken for that.
+        let n = at("\n        // Remove");
+        let page = Screen::new(&CODE[..n], &CODE[n..end]);
+        assert!(!matches!(see(&page, end, true, None), Seen::At(Place::Missing { .. })));
         // A piece gone from inside one line to inside a later one, with little typed: only three
         // lines are left to tell the rows by, and the one after the hole stands two rows higher
         // than it would (seen in FlowOra: the distance between rows was taken from it).

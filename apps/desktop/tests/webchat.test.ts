@@ -229,6 +229,46 @@ describe("page helper", () => {
     expect(box.value).toBe("my own notes\n\nThird question?");
   });
 
+  it("has a question in the box after four steps", () => {
+    // The shell asks every 40 ms at first: find the box, put the text in, see it there, finish.
+    const z = load('<textarea id="box"></textarea>');
+    job += 1;
+    z.begin({ job, service: "custom", text: "What is a mutex?", force: false, images: [] });
+    const phases: (string | undefined)[] = [];
+    let s: Step = { done: false };
+    while (!s.done && phases.length < 20) {
+      s = z.step(job);
+      phases.push(s.done ? "done" : s.phase);
+    }
+    expect(phases).toEqual(["insert", "verify", "images", "done"]);
+    expect((document.getElementById("box") as HTMLTextAreaElement).value).toBe("What is a mutex?");
+  });
+
+  it("waits for a slow page by the clock, however often it is asked", () => {
+    const z = load('<textarea id="box"></textarea>');
+    // A box that does not show what was put into it.
+    Object.defineProperty(document.getElementById("box"), "value", { get: () => "", set: () => undefined });
+    let now = 5000;
+    const clock = vi.spyOn(performance, "now").mockImplementation(() => now);
+    try {
+      job += 1;
+      z.begin({ job, service: "custom", text: "What is a mutex?", force: false, images: [] });
+      expect(z.step(job).phase).toBe("insert");
+      expect(z.step(job).phase).toBe("verify");
+      // Asked twenty times within 0.8 s: still waiting for the page, which took the text.
+      for (let i = 0; i < 20; i++) {
+        now += 40;
+        expect(z.step(job)).toMatchObject({ done: false, phase: "verify" });
+      }
+      // After 0.9 s it is taken as not inserted, and said so.
+      now += 150;
+      expect(z.step(job).phase).toBe("images");
+      expect(z.step(job)).toMatchObject({ done: true, text: "failed" });
+    } finally {
+      clock.mockRestore();
+    }
+  });
+
   it("replaces its own draft that the site restored after a reload", () => {
     const z = load('<textarea id="box">What is a mutex?</textarea>'); // a fresh document: the helper remembers nothing
     const box = document.getElementById("box") as HTMLTextAreaElement;

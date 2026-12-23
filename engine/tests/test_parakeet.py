@@ -11,7 +11,7 @@ import numpy as np
 import pytest
 
 from zhu_engine.session import SessionService
-from zhu_engine.stt import parakeet
+from zhu_engine.stt import parakeet, sources
 from zhu_engine.stt.models import CATALOG, Selection, installed_models, is_installed, required_files, select_model, supports_language
 
 V2, V3 = "parakeet-tdt-0.6b-v2", "parakeet-tdt-0.6b-v3"
@@ -25,8 +25,10 @@ def test_catalog_lists_parakeet_with_download_and_memory_info():
     for name in (V2, V3):
         spec = CATALOG[name]
         assert spec.backend == "parakeet" and spec.repo.startswith("istupakov/parakeet-tdt-0.6b-")
-        assert 2900 <= spec.download_mb <= 3200  # FP32 + INT8 ONNX files (about 3.2 GB)
-        assert spec.revision and len(spec.revision) == 40  # third-party export: pinned to the tested commit
+        # The processor's files (INT8); the graphics card's FP32 files only where they are used.
+        assert 600 <= spec.download_mb <= 700 and 2300 <= spec.gpu_download_mb <= 2600
+        # Third-party export: found by its files' fingerprints, from its publisher only (sources.py).
+        assert spec.publishers == ("istupakov",) and spec.search == name and sources.VERIFIED[name]
         d = spec.to_dict()
         assert "DirectML" in d["memory_summary"] and "CPU (INT8)" in d["memory_summary"]
     assert CATALOG[V2].languages == ("en",) and not CATALOG[V2].multilingual

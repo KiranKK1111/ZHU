@@ -37,6 +37,8 @@ log = logging.getLogger(__name__)
 
 SR = 16_000
 _SPACE = "▁"  # SentencePiece word-boundary marker
+# The files an installation made before manifests holds (sources.Manifest names them in newer
+# ones, whatever they are called in the repository).
 REQUIRED_FILES = (
     "nemo128.onnx",
     "encoder-model.onnx",
@@ -46,6 +48,19 @@ REQUIRED_FILES = (
     "decoder_joint-model.int8.onnx",
     "vocab.txt",
 )
+GPU_FILES = ("encoder-model.onnx", "encoder-model.onnx.data", "decoder_joint-model.onnx")
+_LEGACY_ROLES = {"encoder_cpu": "encoder-model.int8.onnx", "decoder_cpu": "decoder_joint-model.int8.onnx", "encoder_gpu": "encoder-model.onnx",
+                 "decoder_gpu": "decoder_joint-model.onnx", "vocab": "vocab.txt", "config": "config.json"}
+
+
+def local_files(model_dir: Path) -> dict[str, Path]:
+    """Which file of an installed model is which (role -> path), from its manifest; for an
+    installation from before manifests, by the names files had then."""
+    from .sources import Manifest
+
+    manifest = Manifest.load(Path(model_dir))
+    names = manifest.files if manifest is not None else _LEGACY_ROLES
+    return {role: Path(model_dir) / name for role, name in names.items()}
 
 
 @dataclass(frozen=True)
@@ -112,7 +127,8 @@ class ParakeetModel:
         self.model_dir = Path(model_dir)
         self.device = device
         self.precision = precision
-        cfg_path = self.model_dir / "config.json"
+        files = local_files(self.model_dir)
+        cfg_path = files.get("config") or self.model_dir / "config.json"
         cfg = json.loads(cfg_path.read_text("utf-8")) if cfg_path.exists() else {}
         self.features_size = int(cfg.get("features_size", 128))
         self.frame_s = 0.01 * int(cfg.get("subsampling_factor", 8))
@@ -127,7 +143,10 @@ class ParakeetModel:
             o.add_session_config_entry("session.intra_op.allow_spinning", "0")
             return o
 
-        suffix = ".int8" if precision == "int8" else ""
+        gpu = precision != "int8"
+        encoder = files["encoder_gpu" if gpu else "encoder_cpu"]
+        decoder = files.get("decoder_gpu") if gpu and files.get("decoder_gpu", Path()).exists() else files["decoder_cpu"]
+        preprocessor = files.get("preprocessor") or self.model_dir / f"nemo{self.features_size}.onnx"
         if device == "directml":
             if not directml_available():
                 raise RuntimeError("DirectML is not available in this onnxruntime build")
@@ -145,14 +164,14 @@ class ParakeetModel:
 
         # The feature extractor and the per-step decoder are tiny; one thread each avoids
         # thread-pool synchronization on every one of the decoder's many small runs.
-        self._pre = ort.InferenceSession(str(self.model_dir / f"nemo{self.features_size}.onnx"), options(1), providers=["CPUExecutionProvider"])
-        self._enc = ort.InferenceSession(str(self.model_dir / f"encoder-model{suffix}.onnx"), enc_opts, providers=enc_providers)
+        self._pre = ort.InferenceSession(str(preprocessor), options(1), providers=["CPUExecutionProvider"])
+        self._enc = ort.InferenceSession(str(encoder), enc_opts, providers=enc_providers)
         if device == "directml" and self._enc.get_providers()[0] != "DmlExecutionProvider":
             raise RuntimeError("DirectML could not run the Parakeet encoder")
-        self._dec = ort.InferenceSession(str(self.model_dir / f"decoder_joint-model{suffix}.onnx"), options(1), providers=["CPUExecutionProvider"])
+        self._dec = ort.InferenceSession(str(decoder), options(1), providers=["CPUExecutionProvider"])
 
         self._vocab: dict[int, str] = {}
-        for line in (self.model_dir / "vocab.txt").read_text("utf-8").splitlines():
+        for line in files["vocab"].read_text("utf-8").splitlines():
             if line.strip():
                 tok, idx = line.rsplit(" ", 1)
                 self._vocab[int(idx)] = tok

@@ -7,7 +7,7 @@
 3. **First launch, one time only:** ZHU shows *Set up speech recognition*. It detects your GPU and recommends a model (large-v3-turbo for an RTX 5060 8 GB). Pick one and press **Download**. You'll see progress and can cancel; an interrupted download resumes. The model is stored in `%LOCALAPPDATA%\app.zhu.desktop\data\models`, and **later launches skip this step**. You can also choose *Skip for now* and download later from Settings → Listening → Speech recognition.
 4. Uninstall from *Settings → Apps*. The uninstaller stops ZHU's engine and removes the program from `%LOCALAPPDATA%\ZHU`. Your data lives separately in `%LOCALAPPDATA%\app.zhu.desktop\data` (database, screenshots, models). It is kept unless you tick **Delete the application data** in the uninstaller, so a reinstall can reuse your models. API keys live in Credential Manager (`ZHU`) and can be removed from Settings → Providers first.
 
-The list also offers **NVIDIA Parakeet TDT 0.6B** v2 (English) and v3 (25 European languages), about 3.0 GB each (FP32 weights for the GPU plus INT8 weights for the CPU). Parakeet runs on the GPU through DirectML when enough memory is free, otherwise on the CPU; both are bundled, so nothing else is installed.
+The list also offers **NVIDIA Parakeet TDT 0.6B** v2 (English) and v3 (25 European languages), about 0.65 GB each for the processor, plus 2.4 GB on a computer with an NVIDIA graphics card (the FP32 weights it runs on through DirectML). Parakeet runs on the graphics card when enough memory is free, otherwise on the processor; nothing else is installed.
 
 **Why the models aren't bundled:** large-v3-turbo alone is 1.6 GB. Bundling the catalog would make the installer several GB and force a download of models you may never use. ZHU uses a one-folder engine and keeps models in user data, so no large file is ever re-extracted at launch.
 
@@ -93,7 +93,7 @@ The first build on GitHub with the old layout took 27 minutes. How long one take
 
 ## 4. Integrity
 
-`ZHU-Setup.exe.sha256` holds the SHA-256 of the installer. Verify it with `Get-FileHash dist\ZHU-Setup.exe -Algorithm SHA256`. Model downloads are verified by size against the Hugging Face file listing, and a model is marked installed only after every required file is present.
+`ZHU-Setup.exe.sha256` holds the SHA-256 of the installer. Verify it with `Get-FileHash dist\ZHU-Setup.exe -Algorithm SHA256`. Model downloads are verified file by file against the SHA-256 that Hugging Face lists, and a model counts as installed only after it has run once on this computer (see [Audio pipeline, where the model files come from](AUDIO_PIPELINE.md#where-the-model-files-come-from)).
 
 ## 5. Code-signing plan
 

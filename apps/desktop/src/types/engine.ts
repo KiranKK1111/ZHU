@@ -450,8 +450,10 @@ export interface ModelSpec {
   /** Supported language codes; null means every Whisper language. */
   languages: string[] | null;
   cpu_ram_mb: number;
-  /** Pinned Hugging Face commit, or null for the repository's main branch. */
-  revision: string | null;
+  /** Parakeet: what the graphics card's files add to the download, where they are taken. */
+  gpu_download_mb: number;
+  /** Where the installed files came from (the engine finds the version itself), or null. */
+  installed_from?: { repo: string; revision: string; gpu: boolean } | null;
   /** Ready-to-display memory requirements, e.g. "Planning estimate 2.5 GB VRAM (FP16), 1.7 GB (INT8)". */
   memory_summary: string;
   installed: boolean;

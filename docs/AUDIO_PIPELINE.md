@@ -49,9 +49,21 @@ Parakeet differs from Whisper in ways the pipeline accounts for:
 
 ## Model selection and GPU budget
 
+### Where the model files come from
+
+Nothing about a model's files is fixed in the code except where to look and who to trust (`stt/sources.py`). Each download works it out again:
+
+* **Where:** the repositories the catalog names (Hugging Face follows a renamed repository by itself), then the repositories of the model's trusted publishers whose name is the model's name (`ModelSpec.publishers`, `ModelSpec.accepts`). A search for a popular model returns many copies: fine-tunes for another language, other runtimes' formats, re-uploads by anyone. None of them is ever downloaded.
+* **Which version:** the repository's history, newest first (up to 15 versions). A version counts when it holds a file for every role the back end needs (`ROLES`: preprocessor, INT8 encoder and decoder, vocabulary, and for the graphics card the FP32 encoder with its external weights and the FP32 decoder), recognised by name patterns. Versions are told apart by the SHA-256 of their files, so a rewritten history (new commit ids, same files) changes nothing.
+* **Which first:** versions known not to run on the processor are left out. Versions checked to run (`VERIFIED`, and this computer's own results in `models\.zhu-sources.json`) come first; on a computer with an NVIDIA card, versions checked to run on it come before the others. Then the newest.
+* **Checked before use:** every file against its listed SHA-256, then the model is run on a second of silence on the processor, and, where its graphics-card files were taken, on the graphics card. A version that fails is noted and the next one is tried (up to three). Graphics-card files that do not run are deleted, the processor's are kept, and the model runs on the processor.
+* **Written down:** `.zhu-model.json` in the model's folder names the repository, the version and which file is which; the loader goes by it. Installations from before it keep working by the file names they had.
+
+Measured on 2026-12-23 with onnxruntime-directml 1.24.4: the Parakeet exports of 2026-12-20 (v2 `5493f90c`, v3 `2b137ccb`) run on the processor, but neither their FP32 nor their FP16 encoder runs under DirectML (a Reshape node fails on any input). The exports ZHU was benchmarked with are still in the same repositories under new commit ids (v2 `5ac8d5d6`, v3 `676e7dfc`) and run on both. So a computer with an NVIDIA card gets the older export with its graphics-card files, and one without gets the newest.
+
 `stt/models.select_model` chooses the best installed model that fits `min(vram_budget_mb, free VRAM − 768 MB reserve)`, using the planning estimates in `CATALOG`: FP16 first, then INT8/FP16, then smaller models, then CPU INT8. Fallback models must support the configured language (Parakeet v2 and Distil-Whisper are English only).
 
-For a **preferred Parakeet model**: DirectML FP32 if an NVIDIA GPU is detected, DirectML is available, the VRAM estimate fits, and at least 4 GB of commit charge is free (`GPU_LOAD_COMMIT_MB`; a DirectML load peaks at about 3.5 GB of process commit). Otherwise, or with precision set to INT8, the same model runs on the CPU with INT8 weights (peak about 1.5 GB). The selection reason says which condition decided it. On a machine without a usable GPU, an installed Parakeet model is also preferred over Whisper `small` as the CPU fallback when it supports the language.
+For a **preferred Parakeet model**: DirectML FP32 if its graphics-card files are installed and ran (`models.gpu_ready`), an NVIDIA GPU is detected, DirectML is available, the VRAM estimate fits, and at least 4 GB of commit charge is free (`GPU_LOAD_COMMIT_MB`; a DirectML load peaks at about 3.5 GB of process commit). Otherwise, or with precision set to INT8, the same model runs on the CPU with INT8 weights (peak about 1.5 GB). The selection reason says which condition decided it. On a machine without a usable GPU, an installed Parakeet model is also preferred over Whisper `small` as the CPU fallback when it supports the language.
 
 If loading fails anyway, `SessionService` walks a **fallback ladder**: same model INT8/FP16 → smaller models on GPU → CPU. For Parakeet: DirectML → the same model on the CPU (INT8) → Whisper small/base on the CPU. This matters because CTranslate2 can report a host-RAM / commit-charge allocation failure as `CUDA failed with error out of memory`, and DirectML reports it as `E_OUTOFMEMORY`. That was observed on this machine; see BENCHMARKS.md.
 

@@ -130,6 +130,7 @@ export function ModelSetup({ status, onDone, onSkip, dismissible }: { status: Mo
             progress={selectedProgress}
             installed={installedNow}
             busyOther={!!active && active !== selected}
+            gpuAvailable={gpu.cuda_available}
             onStart={() => void start(selected)}
             onCancel={() => void api.cancelDownload().catch((e) => toast.error("Could not cancel", errorMessage(e)))}
             onFinish={() => void finish()}
@@ -148,6 +149,12 @@ export function ModelSetup({ status, onDone, onSkip, dismissible }: { status: Mo
       </div>
     </div>
   );
+}
+
+/** What a model's download comes to on this computer: Parakeet's files for the graphics card are
+ * taken only where there is one. */
+function downloadMb(model: ModelSpec, gpuAvailable: boolean): number {
+  return model.download_mb + (gpuAvailable && model.backend === "parakeet" ? model.gpu_download_mb ?? 0 : 0);
 }
 
 function ModelOption({ model, recommended, selected, installed, progress, gpuAvailable, onSelect }: { model: ModelSpec; recommended: boolean; selected: boolean; installed: boolean; progress?: DownloadProgress; gpuAvailable: boolean; onSelect: () => void }) {
@@ -169,7 +176,7 @@ function ModelOption({ model, recommended, selected, installed, progress, gpuAva
         </div>
         <p className="mt-1 text-secondary text-fg-2">{model.notes}</p>
         <p className="mt-1 text-caption text-fg-3">
-          Download ≈ {formatMb(model.download_mb)}
+          Download ≈ {formatMb(downloadMb(model, gpuAvailable))}
           {model.backend === "parakeet" ? ` · ${gpuAvailable ? model.memory_summary : `CPU (INT8) ≈ ${formatMb(model.cpu_ram_mb)} RAM`}` : gpuAvailable ? ` · ${model.memory_summary}` : ""}
         </p>
       </div>
@@ -186,11 +193,13 @@ function DownloadPanel({
   onCancel,
   onFinish,
   onRemove,
+  gpuAvailable = false,
 }: {
   model?: ModelSpec;
   progress?: DownloadProgress;
   installed: boolean;
   busyOther: boolean;
+  gpuAvailable?: boolean;
   onStart: () => void;
   onCancel: () => void;
   onFinish: () => void;
@@ -238,13 +247,13 @@ function DownloadPanel({
             </div>
           </div>
           <p className="text-caption text-fg-3">
-            An installed model only takes disk space (about {formatMb(model.download_mb)}). It uses GPU memory while ZHU is listening, and that memory is released two minutes after you stop.
+            An installed model only takes disk space (about {formatMb(downloadMb(model, gpuAvailable))}).{model.installed_from ? ` From ${model.installed_from.repo} (version ${model.installed_from.revision.slice(0, 8)}${model.installed_from.gpu ? ", with the graphics card's files" : ""}).` : ""} It uses GPU memory while ZHU is listening, and that memory is released two minutes after you stop.
           </p>
           <ConfirmDialog
             open={confirmRemove}
             onOpenChange={setConfirmRemove}
             title={`Remove ${model.label}?`}
-            description={`This deletes the model's files and frees about ${formatMb(model.download_mb)} of disk space. You can download it again at any time.`}
+            description={`This deletes the model's files and frees about ${formatMb(downloadMb(model, gpuAvailable))} of disk space. You can download it again at any time.`}
             confirmLabel="Remove"
             destructive
             onConfirm={onRemove}
@@ -260,7 +269,7 @@ function DownloadPanel({
           ) : null}
           <div className="flex flex-wrap items-center justify-between gap-3">
             <p className="text-secondary text-fg-2">
-              {model.label} · about {formatMb(model.download_mb)}. Downloaded once from Hugging Face; no audio or personal data is sent.
+              {model.label} · about {formatMb(downloadMb(model, gpuAvailable))}. Downloaded once from Hugging Face, from the newest version that runs on this computer; no audio or personal data is sent.
             </p>
             <Button variant="primary" disabled={busyOther} icon={state === "failed" || state === "cancelled" ? <RotateCcw className="h-4 w-4" /> : <Download className="h-4 w-4" />} onClick={onStart}>
               {state === "failed" || state === "cancelled" ? "Retry download" : "Download"}

@@ -34,7 +34,7 @@ from .profile import ProfileNotFound, ProfileStore
 from .questions import AudioSource, QuestionEngine, QuestionEngineConfig, QuestionEvent, TechnicalVocabulary, TranscriptSegment
 from .settings import DEFAULTS_VERSION, EngineSettings, merge_settings, upgrade_stored_defaults
 from .storage.db import Database, now_ms
-from .stt.models import CATALOG, ModelDownloader, Selection, delete_model, installed_models, select_model
+from .stt.models import CATALOG, ModelDownloader, Selection, delete_model, gpu_ready, installed_models, installed_version, select_model
 from .stt.transcriber import SttOptions, Transcriber
 from .system.gpu import GpuMonitor
 from .system.memory import host_memory, load_memory_problem
@@ -85,7 +85,7 @@ class SessionService:
         self.vocab = self._load_vocabulary()
         self.providers = ProviderRegistry(db.get_setting("providers", {}) or {})
         self.screens = ScreenshotStore(paths.screenshots, paths.thumbnails, paths.frozen)
-        self.downloader = ModelDownloader(paths.models, self._on_download_progress)
+        self.downloader = ModelDownloader(paths.models, self._on_download_progress, gpu_wanted=self._gpu_wanted)
         self._engines: "OrderedDict[str, QuestionEngine]" = OrderedDict()
         self._saved_relationships: dict[str, int] = {}
         # listening state
@@ -437,7 +437,15 @@ class SessionService:
         return select_model(t.model, installed, info.cuda_available, info.vram_free_mb, t.vram_budget_mb,
                             device_pref=t.device, compute_pref=t.compute_type, cuda_compute_types=info.compute_types,
                             language=t.language, directml=directml_available(),
-                            commit_free_mb=mem.commit_available_mb if mem else None)
+                            commit_free_mb=mem.commit_available_mb if mem else None,
+                            gpu_models={m for m in installed if gpu_ready(self.paths.models, m)})
+
+    def _gpu_wanted(self) -> bool:
+        """Whether a model download should also take the files for the graphics card: there is an
+        NVIDIA card, DirectML is there, and transcription is not set to the processor."""
+        from .stt.parakeet import directml_available
+
+        return self.settings.transcription.device != "cpu" and directml_available() and bool(self.gpu.info().cuda_available)
 
     def _stt_options(self) -> SttOptions:
         t = self.settings.transcription
@@ -668,7 +676,8 @@ class SessionService:
         else:
             recommended = "small"
         return {
-            "catalog": [m.to_dict() | {"installed": m.name in installed} for m in CATALOG.values()],
+            "catalog": [m.to_dict() | {"installed": m.name in installed, "installed_from": installed_version(self.paths.models, m.name) if m.name in installed else None}
+                        for m in CATALOG.values()],
             "installed": installed,
             "recommended": recommended,
             "active_download": self.downloader.active,
